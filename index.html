@@ -141,7 +141,7 @@
         </div>
 
         <script>
-            const CSV_URL = 'https://docs.google.com/spreadsheets/d/e/2PACX-1vTOOrxR0LvEzwE_1bh_pK9o_0w0I6_OsvltPXbKsHrWgXbkScP2-YBdr9qKZKps6fDY-6lxvUya7-bB/pub?output=csv'; // Replace with your published CSV URL
+            const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbz0C89cPn7Gq49gHGVUQ7FPY0In87wtCuXNyLROcGdsPS_z81ucsOFYxm0AXqGuM3Iq0g/exec';
             let data = [];
             let currentPage = 1;
             let currentDetailsPage = 1;
@@ -161,46 +161,51 @@
             }
 
             async function loadData() {
-                try {
-                    const response = await fetch(CSV_URL);
-                    if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText} - ${CSV_URL}`);
-                    const csvText = await response.text();
-                    debugLog(`Raw CSV data: ${csvText.substring(0, 200)}...`);
-                    const parsed = Papa.parse(csvText, { header: true, skipEmptyLines: true, dynamicTyping: true, quotes: true, delimiter: ',' });
-                    if (parsed.errors.length > 0) throw new Error(`Papa Parse errors: ${JSON.stringify(parsed.errors)}`);
-                    data = parsed.data.map(entry => {
-                        entry.achievements = {
-                            'P.Streak': entry['P.Streak'] || false,
-                            'P.Participant': entry['P.Participant'] || false,
-                            '1st': entry['1st'] || false,
-                            '2nd': entry['2nd'] || false,
-                            '3rd': entry['3rd'] || false,
-                            'B.Challenge': entry['B.Challenge'] || false,
-                            'S.Challenge': entry['S.Challenge'] || false,
-                            'Shared': entry['Shared'] || false,
-                            'No s.s.': entry['No s.s.'] || false,
-                            'Penalty': entry['Penalty'] || false,
-                        };
-                        if (entry.items) {
-                            let rawValue = entry.items.replace(/""/g, '"').replace(/^"|"$/g, '');
-                            try { entry.items = JSON.parse(rawValue || '[]'); debugLog(`Parsed items: ${JSON.stringify(entry.items)}`); }
-                            catch (e) { debugLog(`Error parsing items: ${rawValue}, error: ${e.message}`); entry.items = []; }
+                const maxRetries = 3;
+                for (let attempt = 1; attempt <= maxRetries; attempt++) {
+                    try {
+                        const response = await fetch(WEB_APP_URL);
+                        if (!response.ok) throw new Error(`HTTP ${response.status}: ${response.statusText} - ${WEB_APP_URL}`);
+                        const jsonData = await response.json();
+                        debugLog(`Raw JSON data: ${JSON.stringify(jsonData).substring(0, 200)}...`);
+                        data = jsonData.map(entry => {
+                            entry.achievements = {
+                                'P.Streak': entry['P.Streak'] === 'TRUE' || entry['P.Streak'] === true,
+                                'P.Participant': entry['P.Participant'] === 'TRUE' || entry['P.Participant'] === true,
+                                '1st': entry['1st'] === 'TRUE' || entry['1st'] === true,
+                                '2nd': entry['2nd'] === 'TRUE' || entry['2nd'] === true,
+                                '3rd': entry['3rd'] === 'TRUE' || entry['3rd'] === true,
+                                'B.Challenge': entry['B.Challenge'] === 'TRUE' || entry['B.Challenge'] === true,
+                                'S.Challenge': entry['S.Challenge'] === 'TRUE' || entry['S.Challenge'] === true,
+                                'Shared': entry['Shared'] === 'TRUE' || entry['Shared'] === true,
+                                'No s.s.': entry['No s.s.'] === 'TRUE' || entry['No s.s.'] === true,
+                                'Penalty': entry['Penalty'] === 'TRUE' || entry['Penalty'] === true,
+                            };
+                            if (entry.items) {
+                                try { entry.items = JSON.parse(entry.items || '[]'); } catch (e) { entry.items = []; }
+                            }
+                            entry.date = normalizeDate(entry.date);
+                            entry.isRedemption = entry.isRedemption === 'TRUE' || entry.isRedemption === true;
+                            entry.points = Number(entry.points) || 0;
+                            return entry;
+                        });
+                        debugLog(`Loaded data from Web App: ${data.length} entries`);
+                        renderLeaderboard();
+                        updateFilteredPlayers();
+                        populateDateSelect();
+                        populatePlayerSelect();
+                        return;
+                    } catch (error) {
+                        debugLog(`Attempt ${attempt} failed: ${error.message}`);
+                        if (attempt === maxRetries) {
+                            debugLog(`Max retries reached, failed to load data: ${error.message}`);
+                            alert('Failed to load data after multiple attempts. Please check the Web App URL or your internet connection.');
+                            data = [];
+                            renderLeaderboard();
+                        } else {
+                            await new Promise(resolve => setTimeout(resolve, 2000));
                         }
-                        entry.date = normalizeDate(entry.date);
-                        entry.isRedemption = entry.isRedemption === true || entry.isRedemption === 'TRUE';
-                        entry.points = Number(entry.points) || 0;
-                        return entry;
-                    });
-                    debugLog(`Loaded data from CSV: ${data.length} entries`);
-                    renderLeaderboard();
-                    updateFilteredPlayers();
-                    populateDateSelect();
-                    populatePlayerSelect();
-                } catch (error) {
-                    debugLog(`Error loading data: ${error.message}`);
-                    alert('Failed to load data. Please try again.');
-                    data = [];
-                    renderLeaderboard();
+                    }
                 }
             }
 
@@ -315,7 +320,6 @@
                 setTimeout(() => document.getElementById('overviewView').classList.add('fade-in'), 10);
             }
 
-            // Reuse existing getTournamentWinner function
             function getTournamentWinner(date) {
                 const entries = data.filter(e => e.date === date && !e.isRedemption);
                 const players = {};
@@ -327,13 +331,24 @@
                 return Object.values(players).sort((a, b) => b.total - a.total)[0]?.name || null;
             }
 
-            // Reuse or add generateFunFact (from previous context)
             function generateFunFact() {
+                if (!data || data.length === 0) {
+                    document.getElementById('funFactText').innerHTML = `<h3>Troll Pokémon Note</h3><p>No data available yet—check back after the tournament starts! 😄</p>`;
+                    return;
+                }
+                if (!currentPlayers || currentPlayers.length === 0) {
+                    renderLeaderboard();
+                }
                 const trollFacts = [
-                    `Rumor has it ${getPlayerWithMost('1st')} won ${getPlayerAchievementCount(getPlayerWithMost('1st'), '1st')} times with a lucky Charmander! 🔥😂`,
-                    ` ${currentPlayers[0]?.name} is sitting on ${currentPlayers[0]?.total} points—time to challenge them! 💪😱`
+                    `Behold the Pokémon Master ${getPlayerWithMost('1st') || 'N/A'} with ${getPlayerAchievementCount(getPlayerWithMost('1st') || '', '1st') || 0} epic 1st wins—bow to the champ! 😂`,
+                    `Richest trainer ${currentPlayers[0]?.name || 'N/A'} hoards ${currentPlayers[0]?.total || 0} points—time to raid their Poké Bank! 💰😱`,
+                    `This tournament raked in ${data.reduce((sum, e) => sum + (e.points || 0), 0)} points—someone’s printing Poké Dollars! 💸😂`,
+                    `Clumsy ${getPlayerWithMost('No s.s.') || 'N/A'} forgot to save ${getPlayerAchievementCount(getPlayerWithMost('No s.s.') || '', 'No s.s.') || 0} times—Game Over! 😅`,
+                    `Streak king ${getPlayerWithMost('P.Streak') || 'N/A'} nailed ${getPlayerAchievementCount(getPlayerWithMost('P.Streak') || '', 'P.Streak') || 0} P.Streaks—unstoppable! 🔥🤣`,
+                    `Challenge Master ${getPlayerWithMostChallenges() || 'N/A'} conquered ${getPlayerChallengeCount(getPlayerWithMostChallenges() || '') || 0} challenges (B + S)—legend status! ⚔️😎`,
+                    `Penalty prone ${getPlayerWithMost('Penalty') || 'N/A'} tripped ${getPlayerAchievementCount(getPlayerWithMost('Penalty') || '', 'Penalty') || 0} times—watch your step! 🚶‍♂️😂`
                 ];
-                document.getElementById('funFactText').innerHTML = `<p>${trollFacts[Math.floor(Math.random() * trollFacts.length)]}</p>`;
+                document.getElementById('funFactText').innerHTML = `<h3>Troll Pokémon Note</h3><p>${trollFacts[Math.floor(Math.random() * trollFacts.length)]}</p>`;
             }
 
             function showPlayerComparison() {
@@ -589,23 +604,6 @@
                 `).join('');
             }
 
-            function generateFunFact() {
-                if (!data || data.length === 0) {
-                    document.getElementById('funFactText').innerHTML = `<h3>Troll Pokémon Note</h3><p>No data available yet—check back after the tournament starts! 😄</p>`;
-                    return;
-                }
-                const trollFacts = [
-                    `Behold the Pokémon Master ${getPlayerWithMost('1st') || 'N/A'} with ${getPlayerAchievementCount(getPlayerWithMost('1st') || '', '1st') || 0} epic 1st wins—bow to the champ! 😂`,
-                    `Richest trainer ${currentPlayers[0]?.name || 'N/A'} hoards ${currentPlayers[0]?.total || 0} points—time to raid their Poké Bank! 💰😱`,
-                    `This tournament raked in ${data.reduce((sum, e) => sum + (e.points || 0), 0)} points—someone’s printing Poké Dollars! 💸😂`,
-                    `Clumsy ${getPlayerWithMost('No s.s.') || 'N/A'} forgot to save ${getPlayerAchievementCount(getPlayerWithMost('No s.s.') || '', 'No s.s.') || 0} times—Game Over! 😅`,
-                    `Streak king ${getPlayerWithMost('P.Streak') || 'N/A'} nailed ${getPlayerAchievementCount(getPlayerWithMost('P.Streak') || '', 'P.Streak') || 0} P.Streaks—unstoppable! 🔥🤣`,
-                    `Challenge Master ${getPlayerWithMostChallenges() || 'N/A'} conquered ${getPlayerChallengeCount(getPlayerWithMostChallenges() || '') || 0} challenges (B + S)—legend status! ⚔️😎`,
-                    `Penalty prone ${getPlayerWithMost('Penalty') || 'N/A'} tripped ${getPlayerAchievementCount(getPlayerWithMost('Penalty') || '', 'Penalty') || 0} times—watch your step! 🚶‍♂️😂`
-                ];
-                document.getElementById('funFactText').innerHTML = `<h3>Troll Pokémon Note</h3><p>${trollFacts[Math.floor(Math.random() * trollFacts.length)]}</p>`;
-            }
-
             function getPlayerAchievementCount(playerName, achievement) {
                 return data.filter(e => 
                     e.player.toLowerCase() === playerName.toLowerCase() && e.achievements[achievement]
@@ -655,21 +653,27 @@
             function showFunFact() {
                 debugLog('Showing fun fact');
                 hideAll();
-                generateFunFact(); // Ensure this runs after data is loaded
+                generateFunFact();
                 document.getElementById('funFactView').classList.remove('hidden');
                 setTimeout(() => document.getElementById('funFactView').classList.add('fade-in'), 10);
+            }
+
+            function startPolling() {
+                setInterval(() => {
+                    loadData().catch(error => debugLog(`Polling error: ${error.message}`));
+                }, 30000); // Poll every 30 seconds
             }
 
             document.addEventListener('DOMContentLoaded', () => {
                 debugLog('Page loaded, initializing leaderboard');
                 loadData().then(() => {
-                    // Ensure currentPlayers is populated after data load
                     renderLeaderboard();
+                    startPolling();
+                }).catch(error => {
+                    debugLog(`Error in loadData: ${error.message}`);
                 });
             });
         </script>
     </div>
 </body>
 </html>
-
-
