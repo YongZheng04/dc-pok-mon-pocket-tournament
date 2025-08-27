@@ -1,4 +1,3 @@
-
     const WEB_APP_URL = 'https://script.google.com/macros/s/AKfycbz0C89cPn7Gq49gHGVUQ7FPY0In87wtCuXNyLROcGdsPS_z81ucsOFYxm0AXqGuM3Iq0g/exec';
     let data = [];
     let currentPage = 1;
@@ -7,7 +6,7 @@
     const detailsPerPage = 10;
     let currentPlayers = [];
     let filteredPlayers = [];
-    let isInitialLoad = true;
+    let isInitialLoad = true; // Flag to track initial load
 
     function debugLog(message) {
         console.log(`[DEBUG ${new Date().toLocaleString()} +08] ${message}`);
@@ -24,7 +23,7 @@
     async function loadData() {
         if (isInitialLoad) {
             const loadingOverlay = document.getElementById('loadingOverlay');
-            loadingOverlay.classList.remove('hidden');
+            loadingOverlay.classList.remove('hidden'); // Show loading icon only on initial load
         }
         const maxRetries = 3;
         for (let attempt = 1; attempt <= maxRetries; attempt++) {
@@ -57,14 +56,14 @@
                 debugLog(`Loaded data from Web App: ${data.length} entries`);
                 if (isInitialLoad) {
                     const loadingOverlay = document.getElementById('loadingOverlay');
-                    loadingOverlay.classList.add('hidden');
-                    isInitialLoad = false;
+                    loadingOverlay.classList.add('hidden'); // Hide after initial load
+                    isInitialLoad = false; // Set flag to false after first load
                 }
                 renderLeaderboard();
                 updateFilteredPlayers();
                 populateDateSelect();
                 populatePlayerSelect();
-                break;
+                break; // Exit loop on success
             } catch (error) {
                 debugLog(`Attempt ${attempt} failed: ${error.message}`);
                 if (attempt === maxRetries) {
@@ -74,7 +73,7 @@
                     renderLeaderboard();
                     if (isInitialLoad) {
                         const loadingOverlay = document.getElementById('loadingOverlay');
-                        loadingOverlay.classList.add('hidden');
+                        loadingOverlay.classList.add('hidden'); // Hide on error during initial load
                         isInitialLoad = false;
                     }
                 } else {
@@ -208,7 +207,7 @@
 
     function generateFunFact() {
         if (!data || data.length === 0) {
-            document.getElementById('funFactText').innerHTML = `<h2>Troll Pokémon Note</h2><p>No data available yet—check back after the tournament starts! 😄</p>`;
+            document.getElementById('funFactText').innerHTML = `<h3>Troll Pokémon Note</h3><p>No data available yet—check back after the tournament starts! 😄</p>`;
             return;
         }
         if (!currentPlayers || currentPlayers.length === 0) {
@@ -223,7 +222,7 @@
             `Challenge Master ${getPlayerWithMostChallenges() || 'N/A'} conquered ${getPlayerChallengeCount(getPlayerWithMostChallenges() || '') || 0} challenges (B + S)—legend status! ⚔️😎`,
             `Penalty prone ${getPlayerWithMost('Penalty') || 'N/A'} tripped ${getPlayerAchievementCount(getPlayerWithMost('Penalty') || '', 'Penalty') || 0} times—watch your step! 🚶‍♂️😂`
         ];
-        document.getElementById('funFactText').innerHTML = `<h2>Troll Pokémon Note</h2><p>${trollFacts[Math.floor(Math.random() * trollFacts.length)]}</p>`;
+        document.getElementById('funFactText').innerHTML = `<h3>Troll Pokémon Note</h3><p>${trollFacts[Math.floor(Math.random() * trollFacts.length)]}</p>`;
     }
 
     function showPlayerComparison() {
@@ -309,7 +308,6 @@
     function showPlayerDetails(player, page = 1) {
         debugLog(`Showing details for player: ${player}, page: ${page}`);
         currentDetailsPage = page;
-        hideAll(); // Hide all other sections
         document.getElementById('playerDetailsName').textContent = `${player} Details`;
         const entries = data.filter(e => e.player.toLowerCase() === player.toLowerCase()).sort((a, b) => new Date(b.date) - new Date(a.date));
         const totalPages = Math.ceil(entries.length / detailsPerPage);
@@ -363,10 +361,12 @@
     }
 
     function backToLeaderboard() {
-        hideAll();
-        document.getElementById('playerView').classList.remove('hidden');
-        setTimeout(() => document.getElementById('playerView').classList.add('fade-in'), 10);
-        renderLeaderboard();
+        document.getElementById('playerDetails').classList.add('fade-out');
+        setTimeout(() => {
+            document.getElementById('playerDetails').classList.add('hidden');
+            document.getElementById('playerDetails').classList.remove('fade-out', 'fade-in');
+            renderLeaderboard();
+        }, 300);
     }
 
     function getTrainerRank(points) {
@@ -534,8 +534,8 @@
 
     function startPolling() {
         setInterval(() => {
-            loadData().catch(error => debugLog(`Polling error: ${error.message}`));
-        }, 30000);
+            loadData().catch(error => debugLog(`Polling error: ${error.message}`)); // No loading icon during polling
+        }, 30000); // Poll every 30 seconds
     }
 
     document.addEventListener('DOMContentLoaded', () => {
