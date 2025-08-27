@@ -157,7 +157,10 @@
             function normalizeDate(dateStr) {
                 if (!dateStr) return '';
                 const date = new Date(dateStr);
-                return isNaN(date) ? '' : date.toISOString().split('T')[0];
+                if (isNaN(date)) return '';
+                // Adjust for Malaysia's UTC+08:00 offset
+                date.setHours(date.getHours() + 8);
+                return date.toISOString().split('T')[0];
             }
 
             async function loadData() {
